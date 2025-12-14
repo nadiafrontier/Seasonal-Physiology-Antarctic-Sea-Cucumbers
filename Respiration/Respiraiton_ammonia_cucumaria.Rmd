@@ -1,0 +1,327 @@
+---
+title: "Respiration and ammonia analysis_Cucumaria georgiana"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    df_print: paged
+    theme: spacelab
+date: "2025-02-02"
+author: "Nadia Frontier"
+---
+# --------------------------------------------------------------
+
+# Marlow et al.
+Last edited, 20.07.2025
+Respiration and ammonia data
+Data standardised per individual cucumber mass
+
+# --------------------------------------------------------------
+
+
+# 1.0 Load packages
+<br>
+
+```{r}
+suppressWarnings(suppressPackageStartupMessages(library(car)))
+suppressWarnings(suppressPackageStartupMessages(library(nlme)))
+suppressWarnings(suppressPackageStartupMessages(library(lme4)))
+suppressWarnings(suppressPackageStartupMessages(library(lmerTest)))
+suppressWarnings(suppressPackageStartupMessages(library(multcomp)))
+suppressWarnings(suppressPackageStartupMessages(library(ggplot2)))
+suppressWarnings(suppressPackageStartupMessages(library(dplyr)))
+suppressWarnings(suppressPackageStartupMessages(library(lmtest)))
+suppressWarnings(suppressPackageStartupMessages(library(MASS)))
+suppressWarnings(suppressPackageStartupMessages(library(ggfortify)))
+suppressWarnings(suppressPackageStartupMessages(library(mgcv)))
+suppressWarnings(suppressPackageStartupMessages(library(DHARMa)))
+suppressWarnings(suppressPackageStartupMessages(library(emmeans)))
+```
+
+## 1.1 Import data
+<br>
+```{r}
+rm(list=ls())
+resp_cg<-read.csv("Respiration_cucumaria.csv")
+```
+
+
+## 1.2 Order months correctly
+
+```{r}
+resp_cg$Date<- factor (resp_cg$Date, levels=c("Feb-20", "Apr-20",
+                                               "Jun-20", "Aug-20",
+                                              "Oct-20", "Dec-20", "Feb-21"))
+
+
+resp_cg$Date<-as.factor(resp_cg$Date)
+```
+
+Response variable: 02_hr_gAFDM + ammonia
+Explanatory variable: Month
+
+Remove NA data
+Removed 1 NA value from respiraiton
+Remove 1 NA value from ammonia
+Final df, 103 obvs
+
+## 1.3 Remove NA values
+<br>
+```{r}
+resp_cg<- filter(resp_cg, o2_hr_gAFDM != "NA")
+resp_cg<- filter(resp_cg, micromol_ammonia_hour_per_cuc_AFDM != "NA")
+```
+
+## 1.4 Initial visualisation 
+<br>
+```{r}
+point_plot<-ggplot(resp_cg, aes(y= o2_hr_gAFDM, x= Date))+ geom_point()
+point_plot+ geom_boxplot ()
+
+# Nice trend appearing
+```
+
+# 2.0 Model building, assuming normal distribution = gaussian distribution 
+Significant effect of month
+Cannot simplify model further
+
+```{r}
+model1<-lm(data = resp_cg,o2_hr_gAFDM~Date)
+```
+
+## 2.1 Obtain coefficients
+
+```{r}
+summary(model1) # Model explains 41% of data, ok fit for biological data
+```
+
+## 2.2 Analysis of variance
+
+```{r}
+Anova (model1)
+```
+
+## 2.3 Emmeans
+
+```{r}
+emmeans(model1,pairwise~Date)
+```
+
+# 3.0 Model assumptions
+
+```{r}
+autoplot(model1, smooth.colour = NA) # statsifactory assumptions, no significant patterns
+```
+
+# 4.0 Model simulation
+Red line is model
+Triangles are simulated data points (1,000 simulations) based on model
+
+```{r}
+set.seed (1997)
+simulationOutput <- simulateResiduals(fittedModel = model1)
+plotQQunif(simulationOutput) # model is a good representation of data
+```
+
+# 5.0 Plot data
+Set theme
+
+```{r}
+mytheme<-theme_bw()+theme(axis.title=element_text(size=18),
+                          legend.text= element_text(face="italic",size=15), 
+                          legend.position = "none", strip.text.x = element_text(size=10, face= "italic"),
+                          panel.grid.major=element_blank(),
+                          panel.grid.minor=element_blank(),
+                          panel.background=element_blank(),
+                          legend.title=element_text(size=20),
+                          axis.text.y = element_text(size = 18),
+                          axis.text.x = element_text(size = 18, vjust = 0.5, angle=45)
+                       
+                          )
+```
+
+## 5.1 Calculate mean
+
+```{r}
+cuc_02_summary <- resp_cg %>%
+  group_by(Date) %>%
+  summarise(
+    ON_mean = mean(o2_hr_gAFDM, na.rm = TRUE),
+    ON_SE = sd(o2_hr_gAFDM, na.rm = TRUE) / sqrt(sum(!is.na(o2_hr_gAFDM))),
+    .groups = "drop"
+  )
+
+resp_cg <- resp_cg %>%
+  left_join(cuc_02_summary, by = c("Date"))
+```
+
+## 5.2 Plot respiraiton data
+
+```{r, fig.width=10, fig.height=7}
+ggplot(cuc_02_summary) + 
+  geom_col(aes(x = as.factor(Date), y = ON_mean, fill = as.factor(Date)), position = position_dodge(width = 0.9)) +
+  geom_errorbar(aes(x = Date, ymin = ON_mean - ON_SE, ymax = ON_mean + ON_SE),
+                position = position_dodge(width = 0.9), width = 0.2) +
+ # geom_jitter(data=resp_cg, aes(x=Date, y=o2_hr_gAFDM), colour="black", alpha=0.4, position=position_jitter(width=0.1))+
+  xlab("Date") +
+  ylab(expression(paste('Oyxgen Consumption(',mu,'mol hr'^-1, 'g'^-1, 'animal AFDW)')))+
+  scale_fill_brewer(palette = "Set2") + 
+  mytheme
+
+ggsave(file= "Cucumaria oxygen per month_ o2_hr_gAFDM.pdf", width = 30, height = 23, scale=0.3)
+```
+
+
+################### Ammonia #############################
+
+# 6.0 Initial visualisation, ammonia
+<br>
+```{r}
+point_plot<-ggplot(resp_cg, aes(y= micromol_ammonia_hour_per_cuc_AFDM, x= Month))+ geom_point()
+point_plot+ geom_boxplot ()
+
+# Clear ammonia peak in February
+```
+
+# 7.0 Model building, assuming normal distribution = gaussian distribution 
+Significant effect of month, again
+Cannot simplify model further
+
+```{r}
+model2<-lm(data = resp_cg,micromol_ammonia_hour_per_cuc_AFDM ~ Month)
+```
+
+# 8.0 Model assumptions
+
+```{r}
+autoplot(model2, smooth.colour = NA) #some outliers but generally ok and no real pattern emerging
+```
+
+# 9.0 Model simulation
+Red line is model
+Triangles are simulated data points (1,000 simulations) based on model
+
+```{r}
+set.seed(1997)
+simulationOutput <- simulateResiduals(fittedModel = model2) # exactly same KS statistic with corrected data
+plotQQunif(simulationOutput) # model is not a good representation of data
+```
+
+## 9.1 Model simulation using SQRT
+Make a SQRT data column within cucumber respiration data frame
+
+```{r}
+resp_cg<- resp_cg  %>% 
+  mutate(SQRT=sqrt(micromol_ammonia_hour_per_cuc_AFDM))
+```
+
+
+## 9.2 Make model with SQRT transformation
+Great, stop process of transformations
+
+```{r}
+model3<-lm(data = resp_cg,SQRT~Date)
+```
+
+## 9.2.1 Look at model assumption plots with transformed data
+
+```{r}
+autoplot(model3, smooth.colour = NA) 
+# Much better , outliers driving significant deviation have been squared
+```
+
+## 9.3 Model simulation with SQRT data
+Much better fixed the issue
+
+```{r}
+set.seed(1997)
+simulationOutput <- simulateResiduals(fittedModel = model3)
+plotQQunif(simulationOutput)
+```
+
+
+## 9.4 Inference
+Again, month is significant 
+
+```{r}
+anova(model3)
+```
+
+## 9.5 Extracting coefficients
+
+```{r}
+summary(model3) # Model explain 43% of data, that's ok
+```
+
+## 9.6 Posthoc analysis
+
+```{r}
+emmeans(model3,pairwise~Date)
+```
+
+
+# 10.0 Plot data with non-transformed data
+
+## 10.1 Calculate mean data, non trans
+
+```{r}
+cuc_ammonia_summary <- resp_cg %>%
+  group_by(Date) %>%
+  summarise(
+    ON_mean = mean(SQRT, na.rm = TRUE),
+    ON_SE = sd(SQRT, na.rm = TRUE) / sqrt(sum(!is.na(SQRT))),
+    .groups = "drop"
+  )
+
+resp_cg <- resp_cg %>%
+  left_join(cuc_ammonia_summary, by = c("Date"))
+```
+
+## 10.2 Plot transformed ammonia data
+
+Transformed squareroot data
+
+```{r}
+ggplot(cuc_ammonia_summary) + 
+  geom_col(aes(x = as.factor(Date), y = ON_mean, fill = as.factor(Date)), position = position_dodge(width = 0.9)) +
+  geom_errorbar(aes(x = Date, ymin = ON_mean - ON_SE, ymax = ON_mean + ON_SE),
+                position = position_dodge(width = 0.9), width = 0.2) +
+  geom_jitter(data=resp_cg, aes(x=Date, y=SQRT), colour="black", alpha=0.4, position=position_jitter(width=0.1))+
+  xlab("Date") +
+  ylab(expression(paste(mu,'mol ammonia hr'^-1, '(squareroot)')))+
+  scale_fill_brewer(palette = "Set2") + 
+  mytheme
+
+#ggsave(file= "Cucumaria ammonia per month_ SQRT transformed.pdf", width = 30, height = 20, scale=0.3)
+```
+
+## 10.3 Plot raw ammonia data
+
+```{r}
+cuc_ammonia_summary <- resp_cg %>%
+  group_by(Date) %>%
+  summarise(
+    Ammonia_mean = mean(micromol_ammonia_hour_per_cuc_AFDM , na.rm = TRUE),
+    Ammonia_SE = sd(micromol_ammonia_hour_per_cuc_AFDM , na.rm = TRUE) / sqrt (sum(!is.na(micromol_ammonia_hour_per_cuc_AFDM))),
+    .groups = "drop"
+  )
+
+resp_cg <- resp_cg %>%
+  left_join(cuc_ammonia_summary, by = c("Date"))
+```
+
+```{r, fig.width=10, fig.height=8}
+ggplot(cuc_ammonia_summary) + 
+  geom_col(aes(x = as.factor(Date), y = Ammonia_mean, fill = as.factor(Date)), position = position_dodge(width = 0.9)) +
+  geom_errorbar(aes(x = Date, ymin = Ammonia_mean - Ammonia_SE, ymax = Ammonia_mean + Ammonia_SE),
+                position = position_dodge(width = 0.9), width = 0.2) +
+ # geom_jitter(data=resp_cg, aes(x=Date, y=o2_hr_gAFDM), colour="black", alpha=0.4, position=position_jitter(width=0.1))+
+  xlab("Date") +
+  ylab(expression(paste('Ammonia excretion concentrations(',mu,'mol hr'^-1, 'g'^-1, 'animal AFDW)')))+
+  scale_fill_brewer(palette = "Set2") + 
+  mytheme
+
+ggsave(file= "Cucumaria ammonia per month__Raw.pdf", width = 30, height = 28, scale=0.3)
+```
+
+--- End ---

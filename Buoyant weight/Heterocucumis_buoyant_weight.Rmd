@@ -1,0 +1,244 @@
+---
+title: "Buoyant_weight_Heterocucumis_steineni"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    df_print: paged
+    theme: spacelab
+date: "2025-02-21"
+author: Nadia Frontier
+---
+
+
+# --------------------------------------------------------------
+
+# Marlow et al.
+<br>
+Last edited, 12.02.2025 at 10:45
+<br>
+
+# --------------------------------------------------------------
+
+
+# 1.0 Load packages and import data
+
+```{r}
+rm(list=ls())
+```
+
+```{r, warning=F, message=F}
+library(car)
+require(MASS)
+require(nlme)
+require(lme4)
+require(lmerTest)
+require(multcomp)
+require(ggplot2)
+require(dplyr)
+require(ggfortify)
+require(DHARMa)
+require(performance)
+```
+
+```{r}
+mytheme<-theme_bw()+theme(axis.title=element_text(size=18),
+                          legend.position = "none", 
+                          strip.text.x = element_text(size=16, face="italic"),
+                          panel.grid.major=element_blank(),
+                          panel.grid.minor=element_blank(),
+                          axis.text.y = element_text(size = 18),
+                          axis.text.x = element_text(size = 18, vjust = 0.5, angle=45))
+```
+
+
+# 1.1 Import data
+
+```{r}
+bw<-read.csv("Heterocucumis_bw_repeat_measures.csv") # 40 obs
+```
+
+# 1.2 Format data
+
+```{r}
+bw$Month1<- factor(bw$Month1, levels= c("Feb-21", "Jun-21", "Oct-21", "Feb-22"))
+bw$Cucumber.ID<-as.factor(bw$Cucumber.ID)
+```
+
+# 2.0 Initial visualisation
+
+## 2.1 Line graph of AFDW 
+Calculated based on relationships between buoyant weight (BW) and ash free dry weight (AFDW)
+
+```{r}
+lineplot2<-ggplot(bw, aes(x = Month1, y = AFDW, colour = Cucumber.ID, group = Cucumber.ID)) +
+  geom_line() + geom_point(size = 3, shape = 16)+ ylab("Predicted ADFM (g)") +xlab("Time")+ ggtitle ("n=40")
+lineplot2
+```
+
+## 2.1.1 Line graph of BW
+
+
+```{r}
+lineplot2<-ggplot(bw, aes(x = Month1, y = BW, colour = Cucumber.ID, group = Cucumber.ID)) +
+  geom_line() + geom_point(size = 3, shape = 16)+ ylab("Buoyant weight (g)") +xlab("Time")+ ggtitle ("n=40")
+lineplot2
+```
+
+## 2.2 Boxplot of AFDW 
+
+Calculated based on relationships between buoyant weight (BW) and ash free dry weight (AFDW)
+
+```{r}
+plot1<-ggplot(bw, aes(x=Month1, y=AFDW)) +ylab("Predicted AFDW (g)") +xlab("Month")+geom_boxplot(outlier.shape=NA) +ggtitle("n=40")
+plot1
+```
+
+## 2.2.1 Boxplot of buoyant weight
+
+
+```{r}
+plot1<-ggplot(bw, aes(x=Month1, y=AFDW)) +ylab("Buoyant weight (g)") +xlab("Month")+geom_boxplot(outlier.shape=NA) +ggtitle("n=40")
+plot1
+```
+
+# 3.0 Analysis
+
+```{r}
+model1<-lmer(data = bw, BW~Month1+(1|Cucumber.ID))
+anova(model1)
+
+# square root transformation of bw data
+model2<-lmer(data = bw, sqrt(BW)~Month1+(1|Cucumber.ID))
+anova(model2)
+summary(model2)
+```
+## 3.1 Assumptions
+
+Model 1
+
+```{r}
+plot(model1)
+simulationOutput <- simulateResiduals(fittedModel = model1)
+plotQQunif(simulationOutput)
+```
+Model 2
+<br>
+Square root transformation
+
+```{r}
+plot(model2)
+simulationOutput <- simulateResiduals(fittedModel = model2)
+plotQQunif(simulationOutput)
+```
+
+## 3.2 Check assumptions.
+
+Checks for linearity and normality
+
+```{r}
+plot(model2) # no real patterns, relatively random distribution of points
+```
+
+## 3.2.1 Check assumptions.
+Normality of the residuals
+
+```{r}
+qqnorm(resid(model2))
+qqline(resid(model2), col = "red") # few outliers but generally good
+```
+
+
+## 3.3 Check predictive power of model
+
+Very low replication, not the best but no significant deviation detected from outlier test.
+
+```{r}
+simulationOutput <- simulateResiduals(fittedModel = model2)
+plotQQunif(simulationOutput) 
+```
+
+## 3.4 Obtain coefficients from the model.
+
+```{r}
+summary(model2) 
+ranef(model2) # check for random effects
+```
+
+## 3.5 Post-hoc tests
+
+```{r}
+require(emmeans)
+emmeans(model2, pairwise ~Month1)
+```
+
+
+# 4.0 Plots for publication
+
+Plotting raw data despite using sqrt transformation of BW data in the analysis
+
+## 4.1 Buoyant weight plot
+
+Repeated measures from individual across time
+
+```{r}
+cuc_bw_summary <- bw %>%
+  group_by(Month1) %>%
+  summarise(
+    ON_mean = mean(BW, na.rm = TRUE),
+    ON_SE = sd(BW, na.rm = TRUE) / sqrt(sum(!is.na(BW))),
+    .groups = "drop"
+  )
+
+bw <- bw%>%
+  left_join(cuc_bw_summary, by = c("Month1"))
+```
+
+```{r}
+ggplot(cuc_bw_summary) + 
+  geom_col(aes(x = as.factor(Month1), y = ON_mean, fill = as.factor(Month1)), position = position_dodge(width = 0.9)) +
+  geom_errorbar(aes(x = Month1, ymin = ON_mean - ON_SE, ymax = ON_mean + ON_SE),
+                position = position_dodge(width = 0.9), width = 0.2) +
+ # geom_jitter(data=bw, aes(x=Month1, y=AFDW), colour="black", alpha=0.4, position=position_jitter(width=0.1))+
+  xlab("Date") +
+  ylab("Buoyant mass (g)")+
+  scale_fill_brewer(palette = "Set2") + 
+  mytheme
+
+ggsave(file= "Heterocucumis bw.pdf", width = 30, height = 25, scale=0.3)
+```
+
+## 4.2 Ash Free Dry Mass (ADFM) plot
+
+Plot ash free dry mass 
+
+Repeated measures from individual across time
+
+```{r}
+cuc_bw_summary <- bw %>%
+  group_by(Month1) %>%
+  summarise(
+    ON_mean = mean(AFDW, na.rm = TRUE),
+    ON_SE = sd(AFDW, na.rm = TRUE) / sqrt(sum(!is.na(AFDW))),
+    .groups = "drop"
+  )
+
+bw <- bw%>%
+  left_join(cuc_bw_summary, by = c("Month1"))
+```
+
+```{r}
+ggplot(cuc_bw_summary) + 
+  geom_col(aes(x = as.factor(Month1), y = ON_mean, fill = as.factor(Month1)), position = position_dodge(width = 0.9)) +
+  geom_errorbar(aes(x = Month1, ymin = ON_mean - ON_SE, ymax = ON_mean + ON_SE),
+                position = position_dodge(width = 0.9), width = 0.2) +
+ # geom_jitter(data=bw, aes(x=Month1, y=AFDW), colour="black", alpha=0.4, position=position_jitter(width=0.1))+
+  xlab("Date") +
+  ylab(expression(paste('Ash free dry mass  g', '')))+
+  scale_fill_brewer(palette = "Set2") + 
+  mytheme
+
+ggsave(file= "Heterocucumis AFDM.pdf", width = 30, height = 20, scale=0.3)
+```
+
+-- End --

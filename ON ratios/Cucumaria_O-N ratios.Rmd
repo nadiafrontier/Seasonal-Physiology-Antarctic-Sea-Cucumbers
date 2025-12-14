@@ -1,0 +1,222 @@
+---
+title: "ON:ratios_Cucumaria georgiana"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    df_print: paged
+    theme: spacelab
+date: "2025-02-02"
+author: "Nadia Frontier"
+---
+
+# --------------------------------------------------------------
+
+# Marlow et al.
+Last edited, 20.07.2025 at 14:45
+Oxygen nitrogen ratios
+
+# --------------------------------------------------------------
+
+# 1.0 Load packages and import data
+<br>
+```{r}
+suppressWarnings(suppressPackageStartupMessages(library(car)))
+suppressWarnings(suppressPackageStartupMessages(library(multcomp)))
+suppressWarnings(suppressPackageStartupMessages(library(ggplot2)))
+suppressWarnings(suppressPackageStartupMessages(library(dplyr)))
+suppressWarnings(suppressPackageStartupMessages(library(lmtest)))
+suppressWarnings(suppressPackageStartupMessages(library(MASS)))
+suppressWarnings(suppressPackageStartupMessages(library(ggfortify)))
+suppressWarnings(suppressPackageStartupMessages(library(DHARMa)))
+suppressWarnings(suppressPackageStartupMessages(library(emmeans)))
+```
+
+## 1.1 Read data.
+<br>
+```{r}
+rm(list=ls())
+ON_ratio<-read.csv("ON_ratio.csv") # 105 obs
+```
+
+## 1.2 Format data appropriately.
+<br>
+Response variable: ON ratios
+<br>
+Species of concern: Cucumaria
+<br>
+```{r}
+# Oranise dates in logical order
+
+ON_ratio$Date<- factor (ON_ratio$Date, levels=c("Feb-20", "Apr-20",
+                                               "Jun-20", "Aug-20",
+                                              "Oct-20", "Dec-20", "Feb-21")) # factor with 7 levels
+
+#ON_ratio$Date<-as.numeric(ON_ratio$Date)
+ON_ratio$Time<-as.numeric(ON_ratio$Time)
+```
+
+
+## 1.3 Remove 'NA' values.
+<br>
+NA data for 1 observation in June 2020 and August 2020.
+<br>
+```{r}
+ON_ratio<- filter(ON_ratio, ON_ratio != "NA") # 103 obs, removed 2 obs
+```
+
+## 1.4 Initial visualisation.
+<br>
+ON peak in June.
+<br>
+```{r}
+point_plot<-ggplot(ON_ratio, aes(y= ON_ratio, x= as.factor(Date)))+
+  geom_point()+
+  geom_boxplot ()
+point_plot
+```
+
+# 2.0 Model selection.
+<br>
+Gaussian distribution, default family.
+<br>
+Basic model with response variable impacted by date.
+<br>
+```{r}
+model1<-lm(data = ON_ratio, ON_ratio~Date)
+anova(model1) # signifiance effect of date 
+```
+
+## 2.1 Obtain coefficients from the model.
+
+```{r}
+summary(model1) # model only explains 22 % of the data
+```
+
+# 3.0 Check assumptions.
+
+```{r}
+autoplot(model1, smooth.colour = NA) # lots of residual error
+```
+
+
+# 4.0 Check for predictive power of model.
+
+```{r}
+set.seed(1997)
+
+simulationOutput <- simulateResiduals(fittedModel = model1)
+plotQQunif(simulationOutput) #model is a bad representation of the data and subsequent predictive power, transform data
+```
+
+# 5.0 Transform data
+<br>
+Apply SQRT transformation
+<br>
+If model passed DHARMA test, using 'simulateResiduals' function, advice is to stop transforming and accept model.
+<br>
+```{r}
+set.seed(1997)
+
+ON_ratio<- ON_ratio  %>% 
+  mutate(SQRT=sqrt(ON_ratio))
+
+# Rerun model 
+
+model2<-lm(data = ON_ratio, SQRT~Date)
+anova(model2)
+summary(model2) # model continues to explain only 28 % of data, higher but not great
+simulationOutput <- simulateResiduals(fittedModel = model2)
+autoplot(model2, smooth.colour = NA) # residuals are not great but better
+plotQQunif(simulationOutput) # model fits predictive tests
+```
+
+
+## 5.1 Post-hoc tests on final data
+
+```{r}
+emmeans(model2,pairwise~Date)
+```
+
+
+# 6.0 Plot data
+
+## 6.1 Create plot for publication 
+<br>
+Non- transformed data, raw plot.
+<br>
+
+```{r}
+mytheme<-theme_bw()+
+  theme(axis.title=element_text(size=18),
+  strip.text.x = element_text(size=10, face= "italic"),
+  legend.position="none",
+  panel.background=element_blank(),
+  panel.grid.major=element_blank(),
+  panel.grid.minor=element_blank(),
+  axis.text.y = element_text(size = 18),
+  axis.text.x = element_text(size = 18, vjust = 0.5, angle=45)
+  )
+```
+
+## 6.2 Calculate mean values
+
+```{r}
+cuc_ON_summary <- ON_ratio %>%
+  group_by(Date) %>%
+  summarise(
+    ON_mean = mean(SQRT, na.rm = TRUE),
+    ON_SE = sd(SQRT, na.rm = TRUE) / sqrt(sum(!is.na(SQRT))),
+    .groups = "drop"
+  )
+
+ON_ratio <- ON_ratio %>%
+  left_join(cuc_ON_summary, by = c("Date"))
+```
+
+## 6.3 Plot bar plot, transformed data
+
+```{r}
+ggplot(cuc_ON_summary) + 
+  geom_col(aes(x = as.factor(Date), y = ON_mean, fill = as.factor(Date)), position = position_dodge(width = 0.9)) +
+  geom_errorbar(aes(x = Date, ymin = ON_mean - ON_SE, ymax = ON_mean + ON_SE),
+                position = position_dodge(width = 0.9), width = 0.2) +
+  geom_jitter(data=ON_ratio, aes(x=Date, y=SQRT), colour="black", alpha=0.4, position=position_jitter(width=0.1))+
+  xlab("Date") +
+   ylab("O:N mean ratio (squareroot)")+
+  scale_fill_brewer(palette = "Set2") + 
+  mytheme
+
+#ggsave(file = "ON ratio_SE bars.pdf", width = 30, height = 21, scale = 0.3)
+```
+
+## 6.4 Plot bar plot, raw data
+
+```{r}
+cuc_ON_summary <- ON_ratio %>%
+  group_by(Date) %>%
+  summarise(
+    ON_mean = mean(ON_ratio, na.rm = TRUE),
+    ON_SE = sd(ON_ratio, na.rm = TRUE) / sqrt(sum(!is.na(ON_ratio))),
+    .groups = "drop"
+  )
+
+ON_ratio <- ON_ratio %>%
+  left_join(cuc_ON_summary, by = c("Date"))
+```
+
+```{r}
+ggplot(cuc_ON_summary) + 
+  geom_col(aes(x = as.factor(Date), y = ON_mean, fill = as.factor(Date)), position = position_dodge(width = 0.9)) +
+  geom_errorbar(aes(x = Date, ymin = ON_mean - ON_SE, ymax = ON_mean + ON_SE),
+                position = position_dodge(width = 0.9), width = 0.2) +
+ # geom_jitter(data=ON_ratio, aes(x=Date, y=ON_ratio), colour="black", alpha=0.4, position=position_jitter(width=0.1))+
+  xlab("Date") +
+   ylab("O:N ratio")+
+  scale_fill_brewer(palette = "Set2") + 
+  mytheme
+
+ggsave(file = "ON ratio_raw_SE bars.pdf", width = 30, height = 21, scale = 0.3)
+```
+
+--- End ---
