@@ -1,0 +1,133 @@
+---
+title: "Faeces_cucumber_graphical_13_months"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    df_print: paged
+    theme: spacelab
+date: "2025-02-21"
+author: "Nadia Frontier"
+---
+
+# --------------------------------------------------------------
+
+# Marlow et al.
+<br>
+Last edited, 24.11.2025
+<br>
+
+# --------------------------------------------------------------
+
+
+#### Data: Faeces production from two species of Antarctica sea cucumber across a 13 month period. 
+
+This script is purely for graphical purposes.
+
+
+```{r}
+rm(list=ls())
+```
+
+# Load packages
+
+```{r, warning=F, message=F}
+library(reshape2)
+library(ggplot2)
+library(cowplot)
+library(glmmTMB)
+library(DHARMa)
+library(dplyr)
+library(broom.mixed) # for hurdle models
+library(pastecs)
+library(multcomp)
+library(broom)
+library(gt)
+require(lmtest)
+```
+
+## 1.0 Import data
+<br>
+Clean data.
+<br>
+Model data as numeric.
+```{r}
+cuc_faeces<-read.csv("Faeces_cucumber_13months.csv") #2340 obs
+cuc_faeces$Species<-as.factor(cuc_faeces$Species)
+cuc_faeces$Subject<-as.factor(cuc_faeces$Subject)
+
+cuc_faeces$Date<- factor (cuc_faeces$Date, levels=c("20-Feb", "20-Mar", "20-Apr", "20-May", "20-Jun", "20-Jul", "20-Aug", "20-Sep", "20-Oct", "20-Nov", "20-Dec", "21-Jan", "21-Feb"))
+#cuc_faeces$Date<-as.numeric(cuc_faeces$Date)
+```
+
+
+## 1.1 Plot data
+
+```{r}
+ggplot(cuc_faeces) + 
+  geom_boxplot(aes(x=as.factor(Date), y=Faeces_AFDM, colour = Species)) +
+ facet_grid(vars(Species))+
+  theme_bw()+
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5))
+```
+
+
+## 1.2 Create two df with 0 data
+<br>
+I know that almost 3,010 observations contain 0 data when no observations for the duraiton of faecal prodution = 0
+
+```{r}
+zerofaeces <- unique(cuc_faeces$Subject[cuc_faeces$Faeces_AFDM == 0]) # 3510 obs
+s<-sort(cuc_faeces$Faeces_AFDM [cuc_faeces$Subject %in% zerofaeces])  
+```
+
+## 1.3 Seperate data
+
+(1) What is the probability of faeces being produced
+(2) What is the volume of faeces production- contains only positive values and excludes 0 data
+
+```{r}
+dat1 <- cuc_faeces
+f <- c('yes', 'no') # two options for if faeces was produced or not
+dat1$produced <- matrix(as.numeric(c(dat1$Faeces_AFDM > 0, dat1$Faeces_AFDM == 0)), ncol =2) # creates two columns for produced and not produced
+dat2 <-cuc_faeces[cuc_faeces$Faeces_AFDM > 0,] # only 14% of observations contain data
+dat2 <- dat2[, colSums(!is.na(dat2)) > 0]
+dat2 <- dat2[!is.na(dat2$Date), ] # remove NA values
+```
+
+
+## 1.4 Prepare data for binomial plotting
+
+```{r}
+dat1$produced_plot <- as.numeric(c(dat1$Faeces_AFDM > 0))
+
+dat1$produced_plot<- factor(dat1$produced_plot, levels=c("0", "1"),
+                 labels=c("no_production", "production"))
+```
+
+
+## 1.5 Plot data
+
+Manuscript caption: Zero-inflation component of the hurdle model showing the proportion of zero and non-zero observations (n=2340) of faecal egestion for two species of sea cucumber, C. georgiana and H. steineni, polled across all timepoints (n=9) of gut clearance. Grey bars indicate months when no C. georgiana were collected due to sea ice cover at Site 1.  
+
+```{r}
+mytheme<-theme_classic()+theme(axis.title=element_text(size=20),
+  axis.text.y= element_text(size=15),
+  axis.text.x = element_text(size=10,angle = 90, vjust = 0.5),
+  strip.text.x = element_text(size=15, face= "italic"))
+
+probability_plot<-ggplot(dat1, aes(x= as.factor(Date), fill= produced_plot))+ 
+  geom_bar(position= "fill") + 
+  scale_fill_manual(values = c (no_production = "RED", production = "LIGHTGREEN"))+
+  ylab ("Proportion of faecal egestion observations")+
+  xlab ("Species")+
+  facet_wrap(~Species)+
+  labs(fill="")+
+  mytheme
+
+probability_plot
+
+ggsave(file= "Probability of faecal production_13months_all_time_points.pdf", width = 30, height = 21, scale=0.3)
+```
+
+--- End ---

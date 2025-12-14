@@ -1,0 +1,57 @@
+Title: Antarctic sea cucumber data
+
+Author: Nadia Frontier
+
+1. Project description
+
+We conducted a longitudinal study around Adelaide Island (West Antarctic peninsula) to investigate the distribution, 
+seasonal activity, and role in benthic-pelagic coupling of two suspension-feeding holothurian species,
+Cucumaria georgiana and Heterocucumis steineni.
+
+The broader project and manuscript contain a variety of physiological measurements to assess the project aim.
+Specifically, this project only contains faecal data collected from both species of sea cucumber.
+
+
+2. Usage
+
+Parent project title: Cucumber faeces. Rproj
+
+The project is split into 4 independent analyses
+
+Sub-project 1-
+Code: Faeces_cucumber_graphical_13months. Rmd
+Data: Faeces_cucumber_13months.csv
+Aim: Assess cucumber monthly faecal output across a 13 month period
+
+Sub-project 2-
+Code: Faeces_cucumber_hurdle_model_6_months_all time points.Rmd
+Data: Faeces_cucumber_6months_all_timepoints.csv
+Aim: Assess cucumber daily faecal output across months where faeces was produced
+
+Sub-project 3-
+Code:Faeces_cucumber_hurdle_model_6months_daily_average.Rmd
+Data:Faeces_cucumber_6months_average.csv
+Aim: Assess cucumber daily faecal rates across months where faeces was produced
+
+Sub-project 4-
+Code:Faces_cucumber_gut_clearance. Rmd
+Data: Faeces_gut_contents_6months.csv
+Aim: Assess cucumber faecal egestion across months where faeces was produced
+
+
+A html has been compiled for each individual project for an alternative representation.
+
+
+3. Contact Information:
+
+Nadia Frontier, frontier.nadia@gmail.com
+
+
+4. Useful definitions:
+
+Dry weight (DW): Faeces contents after being dried to a constant mass at 60 degrees
+
+Ash Free Dry Weight (AFDW): DW - Ash weight = AFDW
+
+
+— End —

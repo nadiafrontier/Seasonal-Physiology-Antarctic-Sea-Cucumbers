@@ -1,0 +1,283 @@
+---
+title: "Gut clearance 6 months"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    df_print: paged
+    theme: spacelab
+date: "2025-01-11"
+author: "Nadia Frontier"
+---
+
+
+# --------------------------------------------------------------
+
+# Marlow et al.
+Last edited, 04.12.2025
+
+Only focus on gut clearance.<br>
+Date is a categorical variable. <br>
+Removed zero -inflated faecal egestion for separate hurdle model analysis<br>
+
+# --------------------------------------------------------------
+
+# 1.0 Load packages
+<br>
+```{r}
+suppressWarnings(suppressPackageStartupMessages(library(car)))
+suppressWarnings(suppressPackageStartupMessages(library(nlme)))
+suppressWarnings(suppressPackageStartupMessages(library(lme4)))
+suppressWarnings(suppressPackageStartupMessages(library(lmerTest)))
+suppressWarnings(suppressPackageStartupMessages(library(multcomp)))
+suppressWarnings(suppressPackageStartupMessages(library(ggplot2)))
+suppressWarnings(suppressPackageStartupMessages(library(dplyr)))
+suppressWarnings(suppressPackageStartupMessages(library(lmtest)))
+suppressWarnings(suppressPackageStartupMessages(library(MASS)))
+suppressWarnings(suppressPackageStartupMessages(library(ggfortify)))
+suppressWarnings(suppressPackageStartupMessages(library(mgcv)))
+suppressWarnings(suppressPackageStartupMessages(library(DHARMa)))
+suppressWarnings(suppressPackageStartupMessages(library(emmeans)))
+#install.packages("glmmTMB", repos = "https://cran.rstudio.com/")
+library(glmmTMB)
+```
+
+# 1.0 Clear R's brain 
+Does not wipe loaded packages
+
+```{r}
+rm(list=ls())
+```
+
+
+## 1.1 Import data
+Data for analysis.
+<br>
+```{r}
+gut_data<-read.csv("Faeces_gut_contents_6months.csv") # only summer months, n = 180
+gut_data$Date<- factor (gut_data$Date, levels=c("20-Feb", "20-Mar", "20-Nov", "20-Dec", "21-Jan", "21-Feb"))
+# Clean data and remove NA values
+gut_data<- filter(gut_data, gut_AFDM != "NA")
+```
+
+## 1.2 data
+Data for figure 4.
+<br>
+```{r}
+gut_graphic_data<-read.csv("Faeces_gut_contents_6months_graphical.csv") # all months, n= 390 obs, 
+
+gut_graphic_data$Date<- factor (gut_graphic_data$Date, levels=c("20-Feb", "20-Mar", "20-Apr", "20-May", "20-Jun", "20-Jul", "20-Aug", "20-Sep", "20-Oct", "20-Nov", "20-Dec", "21-Jan", "21-Feb"))
+```
+
+## 1.3 Make factors
+
+```{r}
+gut_data$Species<-as.factor(gut_data$Species)
+```
+
+## 1.4 Transform data
+
+This chunnk ensures 0 values when logged and converted to infinity are re-replaced with 0 values
+
+```{r}
+gut_data<- gut_data  %>% 
+  mutate(log=log(gut_AFDM)) 
+
+gut_data<- gut_data  %>% 
+  mutate(log10=log10(gut_AFDM)) 
+
+gut_data<- gut_data  %>% 
+  mutate(SQRT=sqrt(gut_AFDM))
+
+gut_data<-replace (gut_data, is.na(gut_data),0)
+gut_data$log10[is.infinite(gut_data$log10)]<-0
+gut_data$log[is.infinite(gut_data$log)]<-0
+```
+
+# 2.0 Hurdle model
+
+NOTE: 14.6% of the data contains 0's
+
+```{r}
+zerofaeces <- unique(gut_data$Subject[gut_data$gut_AFDM == 0]) 
+s<-sort(gut_data$gut_AFDM [gut_data$Subject %in% zerofaeces])  
+```
+
+```{r}
+proportion_zeros <- sum(gut_data$log == 0) / length(gut_data$log) # only 14.6%. of my data contain 0's but this is enough for the analysis above to not converge
+```
+
+
+```{r}
+dat1 <- gut_data
+head(dat1)
+f <- c('yes', 'no') # two options for if faeces was produced or not
+dat1$produced <- matrix(as.numeric(c(dat1$gut_AFDM> 0, dat1$gut_AFDM == 0)), ncol =2) # creates two columns for produced and not produced
+dat2 <-gut_data[gut_data$gut_AFDM > 0,] # only 14% of observations contain data
+```
+
+
+## 2.1 Zero-inflation model
+
+Binomial model, produced or not produced
+
+```{r}
+mod1.1 <- glm(produced ~ Date * Species,
+                  data = dat1, family = binomial(link = 'logit')) 
+```
+
+## 2.2 Zero-inflation model, raw data
+
+Raw data
+
+Unsatsifactory fit
+
+```{r}
+set.seed(1997)
+
+modnonlog <- glmmTMB(gut_AFDM ~ Species + Date, # model 2, non-zero data
+                ziformula = ~ Species + Date, 
+                family = gaussian(),
+                data = gut_data)
+simulateResiduals(modnonlog, plot = TRUE)
+summary(modnonlog) 
+
+#emmeans(modnonlog, pairwise~Date+Species)
+```
+
+
+## 2.3  Zero-inflation model, transformed data
+
+Species * Date gives NA values
+
+Response variable 'log' contains 15% 0 data
+
+Using log data
+
+Model convergence problems
+
+```{r}
+set.seed(1997)
+
+modlog <- glmmTMB(log ~ Species + Date, # model 2, non-zero data
+                ziformula = ~ Species + Date, 
+                family = gaussian(),
+                data = gut_data)
+simulateResiduals(modlog, plot = TRUE)
+summary(modlog)
+```
+
+### 2.3.1 Post-hoc comparisons 
+
+```{r}
+# see species comparisons within each date from additive model
+#emmeans(modlog, pairwise~Species | Date)
+```
+
+## 2.4 Hurdle model, Model 4
+
+Log model with interaction term
+
+Final model
+
+```{r}
+set.seed(1997)
+
+interactionmod <- glmmTMB(log ~ Species * Date, 
+                  ziformula = ~ Species + Date, 
+                  family = gaussian(), 
+                  data = gut_data)
+
+simulateResiduals(interactionmod, plot = TRUE)
+```
+
+
+```{r}
+summary(interactionmod)
+Anova(interactionmod, component = "cond") # significant interaction so use type III sums of squares
+Anova(interactionmod, component = "cond", type = "III")
+Anova(interactionmod, component = "zi") # no interaction term use type II
+```
+
+### 2.4.1 Post-hoc comparisons
+
+```{r, fig.width=16}
+#emmeans(interactionmod, pairwise ~ Species * Date) # since replaced with a neater representation of post-hoc tests
+
+EMM<-emmeans(interactionmod, ~Date*Species)
+pairs(EMM, by="Date") # compares species within each data- no differences across the board
+pairs(EMM, by="Species")
+
+```
+
+
+## 2.5 rename as final model
+
+```{r}
+finalmod <- glmmTMB(log ~ Species * Date, 
+                  ziformula = ~ Species + Date, 
+                  family = gaussian(), 
+                  data = gut_data)
+
+emmeans(finalmod, pairwise ~ Species * Date)
+```
+
+
+# 3.0 Plots for publication 
+
+## 3.1 Subet only months where faeces was produced
+
+```{r}
+Gut6months <- subset(gut_graphic_data, Date %in% c("20-Feb", "20-Mar", "20-Nov", "20-Dec", "21-Jan", "21-Feb")) # 180 observations 
+Gut6months$Date<- factor (Gut6months$Date, levels=c("20-Feb", "20-Mar", "20-Nov", "20-Dec", "21-Jan", "21-Feb"))
+# Clean data and remove NA values
+Gut6months<- filter(Gut6months, gut_standard_AFDM != "NA") # removed 2 observations, now 178 obs
+```
+
+## 3.2 Plot raw cut content
+
+
+```{r}
+mytheme <- theme_classic() +
+  theme(
+    axis.title = element_text(size = 18),
+    axis.text.y = element_text(size = 18),
+    axis.text.x = element_text(size = 18, angle = 45, vjust = 0.5),
+    strip.text.x = element_text(size = 18, face = "italic"),
+    legend.text= element_text(face="italic", size=20),
+    legend.title=element_text(size=20),
+    legend.position=("bottom")
+  )
+```
+
+```{r}
+cuc_gut_summary <- Gut6months %>%
+  group_by(Species, Date) %>%
+  summarise(
+    Faeces_gut_mean = mean(gut_standard_AFDM, na.rm = TRUE),
+    Faeces_SE = sd(gut_standard_AFDM, na.rm = TRUE) / sqrt(sum(!is.na(gut_standard_AFDM))),
+    .groups = "drop"
+  )
+
+Gut6months <- Gut6months %>%
+  left_join(cuc_gut_summary, by = c("Species", "Date"))
+```
+
+```{r, fig.width=10, fig.height=8}
+ggplot(cuc_gut_summary) + 
+  geom_col(aes(x = as.factor(Date), y = Faeces_gut_mean, fill = Species), position = position_dodge(width = 0.9)) +
+  geom_errorbar(aes(x = as.factor(Date), ymin = Faeces_gut_mean - Faeces_SE, ymax = Faeces_gut_mean + Faeces_SE, group = Species),
+                position = position_dodge(width = 0.9), width = 0.2) +
+  #geom_jitter(data=Gut6months, aes(x=as.factor(Date), y=gut_standard_AFDM), colour="black", alpha=0.2, position=position_jitter(width=0.1))+
+  facet_wrap(~Species, scales = "free_y") +
+  scale_fill_manual(values = c("Cucumaria georgiana" = "pink", "Heterocucumis steineni" = "darkgrey")) +
+  xlab("Date") +
+    ylab(expression(paste("Total faecal output (g faeces g"^-1,
+                         " animal AFDM)")))+
+
+  mytheme
+
+ggsave(file = "Faeces gut 6 months_categorica_date (raw).pdf", width = 30, height = 21, scale = 0.4)
+```
+
+--- End ---

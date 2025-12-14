@@ -1,0 +1,605 @@
+---
+title: "Daily Faeces_cucumber_hurdle_model_6_months"
+output: 
+  html_document:
+    toc: true
+    toc_depth: 3
+    df_print: paged
+    theme: spacelab
+date: "2025-02-21"
+author: "Nadia Frontier"
+---
+
+# --------------------------------------------------------------
+
+# Marlow et al.
+
+Post-time-point pooling, analysis 2
+<br>
+Last edited, 04.12.2025.
+Daily faeces production from two species of Antarctica sea cucumber across a 6 month period. <br> 24 and 48 hour average. <br> 180 obs. <br> Date is a categorical variable. <br> Faeces unit, dry weight. <br>
+# --------------------------------------------------------------
+
+
+Methodology: split the data into two sets, 
+(1) probability of being non-zero and (2) non-zero measurements, fit separate models to each, then combine the results. 
+
+Model the probability of a measurement being non-zero vs species and time (binomial model, logit link), then separately model the non-zero measurements vs species and time. 
+
+Response variable: Faeces.
+<br>
+Predictor variable 1: Date categorical variable.
+<br>
+Predictor variable 2: Species categorical variable.
+<br>
+Random ID not necessary because each individual has been pooled and only contains one faecal measurement. 
+
+
+```{r}
+rm(list=ls())
+```
+
+# Load packages
+
+```{r, warning=F, message=F}
+library(reshape2)
+library(ggplot2)
+library(cowplot)
+library(glmmTMB)
+library(DHARMa)
+library(dplyr)
+library(broom.mixed) # for hurdle models
+library(pastecs)
+library(multcomp)
+library(broom)
+library(gt)
+require(lmtest)
+require(read.csv)
+require(emmeans)
+library(car)
+```
+
+# 1.0 Import data
+<br>
+Clean data.
+<br>
+
+```{r}
+cuc_faeces<-read.csv("Faeces_cucumber_6months_average.csv")
+
+cuc_faeces$Species<-as.factor(cuc_faeces$Species)
+# Time is being analysed in discrete time, reflecting the study design.
+cuc_faeces$Date<- factor (cuc_faeces$Date, levels=c("20-Feb", "20-Mar", "20-Nov", "20-Dec", "21-Jan", "21-Feb"))
+
+head(cuc_faeces) # explore the data structure
+prop_zeros <- sum(cuc_faeces$faeces_DW_sqrt == 0) / nrow(cuc_faeces) # only 15% of the data contains 0's
+```
+
+# Initial visualisation 
+
+## 1.1 Plot data
+
+```{r}
+ggplot(cuc_faeces) + 
+  geom_col(aes(x=as.factor(Date), y=faeces_DW, fill = Species), position="dodge") +
+ facet_grid(vars(Species))+
+  theme_bw()+
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5))
+```
+
+## 1.2 Create two df with 0 data 
+<br>
+```{r}
+zerofaeces <- unique(cuc_faeces$Subject[cuc_faeces$faeces_DW == 0]) # 180 individuals
+sort(cuc_faeces$faeces_DW [cuc_faeces$Subject %in% zerofaeces])  
+
+zerofaeces
+```
+
+## 1.3 Seperate data
+
+Aim (1) What is the probability of faeces being produced?
+Aim (2) What is the quantity of faeces produced?  Contains only positive values and excludes 0 data
+
+```{r}
+dat1 <- cuc_faeces
+f <- c('yes', 'no') # two options for if faeces was produced or not
+dat1$produced <- matrix(as.numeric(c(dat1$faeces_DW > 0, dat1$faeces_DW == 0)), ncol =2) # creates two columns for produced and not produced
+dat2 <-cuc_faeces[cuc_faeces$faeces_DW > 0,] # 84% of observations are non-zero
+```
+
+## 1.4 Model the probability that faeces are produced, (Aim 1).
+
+This can be determined by the probability of zero's in the data.
+
+Use a binomial family.
+
+Response variable: produced (probability of faeces being produced or not). 
+
+Note, 'produced' is a matrix within 'dat1' with two columns.
+
+```{r}
+set.seed(1997)
+mod1.1 <- glm(produced ~ Date * Species,
+                  data = dat1, family = binomial(link = 'logit')) 
+
+simulateResiduals(mod1.1, plot = TRUE) # not satsifactory, significant deviation
+summary(mod1.1)
+drop1(mod1.1)
+```
+
+### 1.4.1 Model comparison.
+<br>
+Add data and species as additive effects.
+<br>
+Drop date * species interaction and test is using LRT.
+<br>
+```{r}
+set.seed(1997)
+mod1.2 <- glm(produced ~ Date + Species,
+                  data = dat1, family = binomial(link = 'logit')) 
+
+simulateResiduals(mod1.2, plot = TRUE) 
+
+lrtest(mod1.1,mod1.2) # drop species and time interaction
+summary(mod1.2)
+```
+
+### 1.4.2 Model comparison.
+<br>
+Add data and species as additive effects.
+<br>
+Drop date * species interaction and test is using LRT.
+<br>
+```{r}
+set.seed(1997)
+mod1.3 <- glm(produced ~ Date,
+                  data = dat1, family = binomial(link = 'logit')) 
+
+simulateResiduals(mod1.3, plot = TRUE) 
+
+lrtest(mod1.2,mod1.2) # drop species and time interaction
+```
+
+### 1.4.3 Obtain LRT values from dropping additive terms.
+
+```{r}
+set.seed(1997)
+mod1.4 <- glmmTMB(produced ~ Species,
+                  data = dat1, family = binomial(link = 'logit')) 
+simulateResiduals(mod1.4, plot = TRUE) 
+lrtest(mod1.3, mod1.4)
+```
+
+## 1.5 Prepare data for binomial plotting
+
+Plot the probability of faeces production across 6 months.
+
+```{r}
+dat1$produced_plot <- as.numeric(c(dat1$faeces_DW > 0))
+
+dat1$produced_plot<- factor(dat1$produced_plot, levels=c("0", "1"),
+                 labels=c("no_production", "production"))
+```
+
+
+### 1.5.1 Plot data
+
+Using 'ggplot2' package.
+
+```{r}
+mytheme<-theme_classic()+theme(axis.title=element_text(size=20),
+  axis.text.y= element_text(size=15),
+  axis.text.x = element_text(size=10,angle = 45, vjust = 0.5),
+  strip.text.x = element_text(size=15, face= "italic"))
+
+probability_plot<-ggplot(dat1, aes(x= as.factor(Date), fill= produced_plot))+ 
+  geom_bar(position= "fill") + 
+  scale_fill_manual(values = c (no_production = "RED", production = "LIGHTGREEN"))+
+  ylab ("Proportion of faeces produced")+
+  xlab ("Date")+
+  facet_wrap(~Species)+
+  labs(fill="")+
+  mytheme
+
+probability_plot
+
+ggsave(file= "Probability of faecal production_6months_average.pdf", width = 30, height = 21, scale=0.3)
+```
+
+
+# 2.0 Observations when faeces were produced (Aim 2).
+
+What is the quantity of faecal production- contains only positive values and excludes 0 data.
+
+
+## 2.1 Plot the response variable.
+<br>
+```{r}
+head(dat2)
+
+plt_response_date <- ggplot(dat2) +
+  stat_density(aes(x = faeces_DW, fill = Date))
+plt_response_date + theme_bw()
+```
+
+## 2.2 Plot the response variable on the log10 scale.
+
+```{r}
+plt_response_date <- plt_response_date + scale_x_continuous(trans = 'log10')
+plt_response_date+theme_bw ()
+```
+
+## 2.3 Plot the response variable against date.
+
+```{r}
+plt_date <- ggplot(dat2) +
+  geom_col(aes(x = Date, y = faeces_DW, fill = Species),  position = "dodge")
+plt_date+theme_bw()
+```
+
+
+## 2.4 Test the models with different link functions and transformed response variables.
+
+Link function means the mean of the response variable is directly modeled as a linear combination of the predictors, transformation happens directly in the model code.
+
+log10/common log, base of 10.
+
+```{r}
+dat2$faeces_DW_log <- log(dat2$faeces_DW)
+dat2$faeces_DW_log10 <- log10(dat2$faeces_DW) 
+dat2$faeces_DW_sqrt <- sqrt(dat2$faeces_DW)
+```
+
+## 2.5 Model selection and model suitability 
+
+
+The DHARMa package is used as a simulation-based approach to create scaled residuals for GLMMs to detect things such as over/under dispersion, zero-inflation, autocorrelation....
+
+```{r}
+set.seed(1997)
+# Normally distributed and default normally distributed link function
+mod2.1 <- glm(faeces_DW ~ Date * Species,
+                  data = dat2, family = gaussian(link = 'identity'))
+
+simulateResiduals(mod2.1, plot = TRUE) # Gaussian, link=identity
+```
+
+```{r}
+set.seed(1997)
+# The log link function is effectively log (E [y]) = B0 + B1... the model now predicts expected values of y
+mod2.2 <- glm(faeces_DW ~ Date * Species,
+                  data = dat2, family = gaussian(link = 'log'))
+
+
+simulateResiduals(mod2.2, plot = TRUE) # Gaussian, link=log
+```
+
+```{r}
+set.seed(1997)
+# When manually logging the data, the transformation is applied directly to y. log (y) = B0 + B1..... Importantly, the response variable remains in its original scale and the model estimates how the mean of y changes multiplicatively.
+
+mod2.3 <- glm(faeces_DW_log ~ Date * Species,
+                  data = dat2, family = gaussian(link = 'identity'))
+
+simulateResiduals(mod2.3, plot = TRUE) # log transform, gaussian, link=identity
+```
+
+
+```{r}
+set.seed(1997)
+# Use lognormal with inverse link, note this is only possible in the glmmTMB package
+# The inverse link function is relationship between linear predictor (L) and the expected response (u).
+# mean = 1/L
+
+# Note only possible in glmmTMB package. Lognormal family assumes that the log of the response variable is normally distributed. The log link ensures the model is estimating the expected value of log (y), not y directly.
+
+mod2.4 <- glmmTMB(faeces_DW ~ Date * Species,
+                  data = dat2, family = lognormal(link = 'inverse'))
+
+
+simulateResiduals(mod2.4, plot = TRUE) # lognormal, link= inverse
+```
+
+
+```{r}
+set.seed(1997)
+# log (y) ~ N (mean, sd)
+# Model estimates E [log(y)] = B0 + B1X
+mod2.5 <- glmmTMB(faeces_DW ~ Date * Species,
+                  data = dat2, family = lognormal(link = 'log'))
+
+simulateResiduals(mod2.5, plot = TRUE) # log normal, link=log
+```
+
+```{r}
+set.seed(1997)
+# Manually log10 transform data
+mod2.6 <- glm(faeces_DW_log ~ Date * Species,
+                  data = dat2, family = gaussian(link = 'identity'))# log of response variable
+
+simulateResiduals(mod2.6, plot = TRUE) # log transform, gaussian, link= identity
+```
+
+
+```{r}
+set.seed(1997)
+mod2.7 <- glm(faeces_DW_log10 ~ Date * Species,
+                  data = dat2, family= gaussian(link = 'identity'))
+
+simulateResiduals(mod2.7, plot = TRUE) # satsifactory with sqrt transformation
+```
+
+```{r}
+set.seed(1997)
+mod2.8 <- glm(faeces_DW_sqrt ~ Date * Species,
+                  data = dat2, family = gaussian(link = 'identity'))# sqrt transformation of response variable
+
+simulateResiduals(mod2.8, plot = TRUE) # sqrt transform, gaussian link identity
+```
+
+
+### 2.5.1 Final model 
+
+faeces_DW_sqrt ~ Date * Species
+family = gaussian (link = 'identity'))
+                  
+```{r}
+summary(mod2.8)
+m2.1table<- tidy(mod2.8)
+```
+
+## 2.6 Model selection
+
+Test the additve effects of date and species
+
+```{r}
+mod2.9 <- glm(faeces_DW_sqrt ~ Date + Species,
+                  data = dat2, family = gaussian (link = 'identity'))
+
+lrtest(mod2.8,mod2.9) # keep Date * Species interaction
+```
+
+## 2.7 Rename final model
+
+```{r}
+set.seed(1997)
+mod_final2 <- glm(faeces_DW_sqrt ~ Date * Species,
+                  data = dat2, family = gaussian(link = 'identity')) 
+
+simulateResiduals(mod_final2, plot = TRUE) # satisfactory
+```
+
+# 3.0 Hurdle models
+
+Two separate models form a hurdle regression model.
+
+```{r}
+mod_1<-# currently, none satsify assumptions
+# probability of faecal production
+#summary(mod_1)# produced ~ Date + Species 
+
+mod_2<-mod_final2 # Faeces egested 
+ #summary(mod_final2)
+#faeces_DW_sqrt ~ Date * Species, family = gaussian(link = "identity")
+```
+
+## 3.1 Make transformations to the final combined data
+<br>
+Final dataframe contains zero and non-zero data
+
+```{r}
+cuc_faeces$faeces_DW_sqrt <- sqrt(cuc_faeces$faeces_DW) # sqrt
+```
+
+glmmTMB generalised linear mixed model (GLMM) with TMB, template model builder.
+Flexible for mixed-effects, specify distribution family and structure of random effects. 
+Handles complex data like zero-inflation.
+
+dispformula models the dispersion of the data or how variance of response variable is spread
+ziformula, zero inflation formula. INclude predictions in the zero-inflation model. Explain likelihood of zero's occurring in the data.
+
+
+Try with gamma model as gaussian model with sqrt transformation (model 2.7) did not converge. 
+       
+## 3.1.1 build a simple glm model
+
+```{r}
+set.seed(1997)
+mod0 <- glm(faeces_DW_sqrt ~ Species * Date, 
+                family = gaussian(),
+                data = cuc_faeces)
+simulateResiduals(mod0, plot = TRUE) # satsifactory convergence of the hurdle model
+summary(mod0)
+```
+
+## 3.2 Build model with zero-inflation term
+
+```{r}
+set.seed(1997)
+mod0 <- glmmTMB(faeces_DW_sqrt ~ Species * Date, # from mod2
+                ziformula = ~0, # zero-inflation part of model is intercept only (no predictors)
+                family = gaussian(),
+                data = cuc_faeces)
+simulateResiduals(mod0, plot = TRUE) # satsifactory convergence of the hurdle model
+summary(mod0)
+```
+
+## 3.2.1 Run model with Gamma family
+
+The conditional part of the model contains positive data
+
+Species contributes nothing to the zero inflation part of the model (p and z value are 1) and has since been removed.
+
+Note, concerningly high estimate and std. error values in the zero-inflation output
+
+```{r}
+set.seed(1997)
+mod1 <- glmmTMB(faeces_DW_sqrt ~ Species * Date, # from mod2
+                ziformula = ~ Date, # from mod1
+                family = ziGamma (link = 'log'),
+                data = cuc_faeces)
+simulateResiduals(mod1, plot = TRUE) # satsifactory convergence of the hurdle model
+summary(mod1)
+```
+
+Interestingly, the summary works when the random ID of species are removed.
+If the outlier test is significant, summaries do not computer.
+
+## 3.3 Print summary and model coefficients
+
+Summary output is provided for model coefficients (wald z-tests)
+
+It is a one-degree-of-freedom Wald Z-test, derived from the model's estimated coefficient
+Unlike anova, it does not re-fit the model and it does not consider transformations of predictors, nor how other predictors relate to them.
+It tests only the slope associated with x in the model specification.
+
+Concerningly high std and estimates for zero-inflation part of the model
+
+```{r}
+summary(mod0)
+```
+
+anova looks at each predictor as a whole, not for each coefficient
+anova and summary test statistics are different because chi-square distribution of 1 df is used for Anova (wald X^2 test) c.f a normal reference distribution for the summary output
+
+Anova adjusts for predictors
+
+Anova tests the effect of the predictor as the model term, just not the coefficient 
+The term might involve interactions and continuous predictors
+
+Type-III anova adjusts for interactions (use when interactions are significant as the main effect means nothing on its own)
+Important in the way the null hypothesis is constructed
+
+```{r}
+Anova(mod0, component = "cond") # significant interaction so use type III sums of squares
+Anova(mod0, component = "cond", type = "III")
+# Currently not applicable for a model with only the intercept varying for the zero-inflation term
+#Anova(mod0, component = "zi") # no interaction term use type II
+```
+
+## 3.4 Print post-hoc results
+
+I do not understand the output for Cucumaria georgiana, the interaction between November and subsequent months is clearly different in a ) zero-inflation component of the model
+b) non-zero component of the model- why is this not reflected in the contrasts
+
+```{r}
+set.seed(1997)
+
+EMM<-emmeans(mod0, ~Date*Species)
+pairs(EMM, by="Date") # compares species within each data- no differences across the board
+pairs(EMM, by="Species")
+```
+
+
+# 4.0 Publication plots (n = 180)
+
+```{r}
+cuc_faeces<-read.csv("Faeces_cucumber_6months_average.csv")
+cuc_faeces$Species<-as.factor(cuc_faeces$Species)
+cuc_faeces$Subject<-as.factor(cuc_faeces$Subject)
+cuc_faeces$Date<-as.factor(cuc_faeces$Date)
+cuc_faeces$Date<- factor (cuc_faeces$Date, levels=c("20-Feb", "20-Mar", "20-Nov", "20-Dec", "21-Jan", "21-Feb")) # re-level date to get the correct order
+cuc_faeces$faeces_DW_sqrt <- sqrt(cuc_faeces$faeces_DW) # sqrt
+
+head(cuc_faeces)
+```
+
+## 4.1 Set a theme
+
+```{r}
+require(ggplot2)
+require(dplyr)
+```
+
+```{r}
+mytheme <- theme_classic() +
+  theme(
+    axis.title = element_text(size = 18),
+    axis.text.y = element_text(size = 18),
+    axis.text.x = element_text(size = 18, angle = 45, vjust = 0.5),
+    strip.text.x = element_text(size = 22, face = "italic"),
+    legend.text= element_text(face="italic", size=20),
+    legend.title=element_text(size=20),
+    legend.position=("bottom")
+  )
+```
+
+## 4.2 Using raw data
+
+```{r}
+cuc_faeces_summary <- cuc_faeces %>%
+  group_by(Species, Date) %>%
+  summarise(
+    Faeces_DW_mean = mean(faeces_DW, na.rm = TRUE),
+    Faeces_SE = sd(faeces_DW, na.rm = TRUE) / sqrt(sum(!is.na(faeces_DW))),
+    .groups = "drop"
+  )
+
+cuc_faeces <- cuc_faeces %>%
+  left_join(cuc_faeces_summary, by = c("Species", "Date"))
+```
+
+```{r, fig.width=10, fig.height=12}
+ggplot(cuc_faeces_summary) + 
+  geom_col(aes(x = as.factor(Date),
+               y = Faeces_DW_mean, 
+               fill = Species), 
+           position = position_dodge(width = 0.9)) +
+ 
+   geom_errorbar(aes(x = Date, 
+                     ymin = Faeces_DW_mean - Faeces_SE, 
+                     ymax = Faeces_DW_mean + Faeces_SE, group = Species),
+                 position = position_dodge(width = 0.9), width = 0.2) +
+  
+ # geom_jitter(data=cuc_faeces, aes(x=as.factor(Date),
+  #                                 y=faeces_DW_sqrt),
+   #           colour="black", alpha=0.2, position=position_jitter(width=0.1))+
+  
+  facet_wrap(~Species, scales = "free_x") +
+  scale_fill_manual (values = c("Cucumaria georgiana" = "pink", "Heterocucumis steineni" = "darkgrey")) +
+  xlab("Date") +
+  ylab(expression(paste("Faecal egestion (g DM individual"^-1, 
+                        "day"^-1, ")"))) +
+  mytheme
+
+ggsave(file = "Daily Faeces egestion 6 months_categorica_date.pdf", width = 30, height = 21, scale = 0.4)
+```
+
+## 4.3 Square root transformed data
+
+Transformed data
+
+Obtain means and sd grouped by species and date
+
+```{r}
+cuc_faeces_summary <- cuc_faeces %>%
+  group_by(Species, Date) %>%
+  summarise(
+    Faeces_DW_mean = mean(faeces_DW_sqrt, na.rm = TRUE),
+    Faeces_SE = sd(faeces_DW_sqrt, na.rm = TRUE) / sqrt(sum(!is.na(faeces_DW_sqrt))),
+    .groups = "drop"
+  )
+
+cuc_faeces <- cuc_faeces %>%
+  left_join(cuc_faeces_summary, by = c("Species", "Date"))
+```
+
+``` {r, fig.width=10, fig.height=12}
+ggplot(cuc_faeces_summary) + 
+  geom_col(aes(x = as.factor(Date), y = Faeces_DW_mean, fill = Species), position = position_dodge(width = 0.9)) +
+  geom_errorbar(aes(x = Date, ymin = Faeces_DW_mean - Faeces_SE, ymax = Faeces_DW_mean + Faeces_SE, group = Species),
+                position = position_dodge(width = 0.9), width = 0.2) +
+  geom_jitter(data=cuc_faeces, aes(x=as.factor(Date), y=faeces_DW_sqrt), colour="black", alpha=0.2, position=position_jitter(width=0.1))+
+  facet_wrap(~Species, scales = "free_x") +
+  scale_fill_manual(values = c("Cucumaria georgiana" = "pink", "Heterocucumis steineni" = "darkgrey")) +
+  xlab("Date") +
+  ylab(expression(paste("Faecal egestion rate day"^-1, 
+                        "g DM"^-1, " Individual" ^-1, "(squareroot)"))) +
+  mytheme
+
+ggsave(file = "Daily Faeces egestion 6 months_categorica_date (sqrt).pdf", width = 30, height = 21, scale = 0.4)
+```
+
+
+---- End----

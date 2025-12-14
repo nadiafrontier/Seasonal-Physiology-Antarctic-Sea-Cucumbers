@@ -1,0 +1,558 @@
+---
+title: "All_time_points_faeces_cucumber_hurdle_model_6_months"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    df_print: paged
+    theme: spacelab
+date: "2025-02-21"
+author: "Nadia Frontier"
+---
+
+# --------------------------------------------------------------
+
+# Marlow et al.
+
+Pre- time-point pooling, analysis 1
+<br>
+Last edited, 21.07.2025
+<br>
+All time point faeces production from two species of Antarctica sea cucumber across a 6 month period. <br>1080 obs.<br>Date is a categorical variable.<br> Time point is a categorical variable. 
+
+
+# --------------------------------------------------------------
+
+
+
+Methodology: split the data into two sets, 
+(1) probability of being non-zero and (2) non-zero measurements, fit separate models to each, then combine the results. 
+
+Model the probability of a measurement being non-zero vs species and time (binomial model, logit link), then separately model the non-zero measurements vs species and time. 
+
+Response variable: Faeces.
+<br>
+Response variable unit: Dry weight.
+<br>
+Predictor variable 1: Date continuous variable.
+<br>
+Predictor variable 2: Time as a categorical variable
+<br>
+
+```{r}
+rm(list=ls())
+```
+
+# Load packages
+
+```{r, warning=F, message=F}
+library(reshape2)
+library(ggplot2)
+library(cowplot)
+library(glmmTMB)
+library(DHARMa)
+library(dplyr)
+library(broom.mixed) # for hurdle models
+library(pastecs)
+library(multcomp)
+library(broom)
+library(gt)
+require(lmtest)
+library(dplyr)
+require(emmeans)
+```
+
+## 1.0 Import data
+<br>
+Clean data.
+<br>
+```{r}
+cuc_faeces<-read.csv("Faeces_cucumber_6months_all_timepoints.csv") # 1080 obs
+cuc_faeces$Species<-as.factor(cuc_faeces$Species)
+cuc_faeces$Time<-as.factor(cuc_faeces$Time) 
+cuc_faeces$Faeces_DW<-as.numeric(cuc_faeces$Faeces_DW)
+cuc_faeces$Date<- factor (cuc_faeces$Date, levels=c("20-Feb", "20-Mar", "20-Nov", "20-Dec", "21-Jan", "21-Feb"))
+```
+
+## 1.1 Plot data, faces across time points
+
+
+## 1.1.1 Boxplot to show variability
+
+```{r}
+ggplot(cuc_faeces) + 
+  geom_col(aes(x=as.factor(Time), y=Faeces_DW, fill = Species), position="dodge") +
+  theme_bw ()
+#(axis.text.x = element_text(angle = 90, vjust = 0.5))
+```
+
+## 1.2 Create two df with 0 data 
+<br>
+I know that almost 3,010 observations contain 0 data when no observations for the duraiton of faecal prodution = 0
+
+```{r}
+zerofaeces <- unique(cuc_faeces$Subject[cuc_faeces$Faeces_DW == 0]) # 1080 obs
+s<-sort(cuc_faeces$Faeces_DW [cuc_faeces$Subject %in% zerofaeces])  
+```
+
+## 1.3 Seperate data
+
+(1) What is the probability of faeces being produced
+(2) What is the volume of faeces production- contains only positive values and excludes 0 data
+
+```{r}
+dat1 <- cuc_faeces
+f <- c('yes', 'no') # two options for if faeces was produced or not
+dat1$produced <- matrix(as.numeric(c(dat1$Faeces_DW > 0, dat1$Faeces_DW == 0)), ncol =2) # creates two columns for produced and not produced
+dat2 <-cuc_faeces[cuc_faeces$Faeces_DW > 0,] # 519 obs
+```
+
+
+## 1.4 Model the probability that faeces are produced, (aim 1).
+
+This can be determined by the probability of zero's in the data.
+
+Use a binomial family.
+
+Response variable: produced (probability of faeces being produced or not). 
+
+Cannot use time and species interaction due to unequal sampling of time intervals between the species.
+
+```{r}
+set.seed(1997)
+mod1.1 <- glmmTMB(produced ~ Date * Species + Time,
+                  data = dat1, family = binomial(link = 'logit')) 
+
+summary(mod1.1)
+simulateResiduals(mod1.1, plot = TRUE) # satsifactory model fit
+drop1(mod1.1)
+```
+
+
+### 1.4.1 Model comparison.
+<br>
+keep date * species interaction
+
+```{r}
+set.seed(1997)
+mod1.2 <- glmmTMB(produced ~ Date + Species +  Time,
+                  data = dat1, family = binomial(link = 'logit')) 
+summary(mod1.2)
+simulateResiduals(mod1.2, plot = TRUE) # satisfactory 
+
+lrtest(mod1.1,mod1.2) # drop date * species interaction
+```
+
+
+### 1.4.2 Rename final model.
+
+<br>
+```{r}
+set.seed(1997)
+mod_final1 <- glmmTMB(produced ~ Date + Species + Time,
+                  data = dat1, family = binomial(link = 'logit'))
+summary(mod_final1)
+```
+
+
+## 1.5 Prepare data for binomial plotting
+
+```{r}
+dat1$produced_plot <- as.numeric(c(dat1$Faeces_DW > 0))
+
+dat1$produced_plot<- factor(dat1$produced_plot, levels=c("0", "1"),
+                 labels=c("no_production", "production"))
+```
+
+
+## 1.5.1 Plot data
+
+1080 observations
+
+```{r}
+mytheme<-theme_classic()+theme(axis.title=element_text(size=20),
+  axis.text.y= element_text(size=15),
+  axis.text.x = element_text(size=10,angle = 45, vjust = 0.5),
+  strip.text.x = element_text(size=15, face= "italic"))
+
+probability_plot<-ggplot(dat1, aes(x= as.factor(Date), fill= produced_plot))+ 
+  geom_bar(position= "fill") + 
+  scale_fill_manual(values = c (no_production = "RED", production = "LIGHTGREEN"))+
+  ylab ("Proportion of faeces egestion observations")+
+  xlab ("Date")+
+  facet_wrap(~Species)+
+  labs(fill="")+
+  mytheme
+
+probability_plot
+
+ggsave(file= "Probability of faecal production_6months_all_time_points_categorical time_including all time points.pdf", width = 30, height = 21, scale=0.3)
+```
+
+
+# 2.0 Aim 2, for the species that did produce faeces.
+
+What is the volume of faeces production- contains only positive values and excludes 0 data?
+Using dat2, contains only 500 observations (~50% of total data).
+
+Take only positive values 
+
+
+## 2.1 Plot the response variable.
+<br>
+Seperate the response variable according to date.
+
+```{r}
+head(dat2)
+
+plt_response_date <- ggplot(dat2) +
+  stat_density(aes(x = Faeces_DW, fill = Date))
+plt_response_date + theme_bw()
+```
+
+## 2.2 Plot on the log10 scale.
+
+Response variable is left skewed.
+
+```{r}
+plt_response_date <- plt_response_date + scale_x_continuous(trans = 'log10')
+plt_response_date+theme_bw ()
+```
+
+### 2.2.1 Sqrt root transform.
+
+Right skewed.
+
+```{r}
+plt_response_date <- plt_response_date + scale_x_continuous(trans = 'sqrt')
+plt_response_date+theme_bw ()
+```
+
+
+## 2.3 Plot against time.
+
+Signal showing a decay in dry weight across time.
+
+```{r}
+plt_date <- ggplot(dat2) +
+  geom_col(aes(x = Time, y = Faeces_DW, fill = Date),  position = "dodge")
+plt_date+theme_bw()
+```
+
+## 2.4 Test the models with different link functions and transformed response variables.
+
+Link function means the mean of the response variable is directly modeled as a linear combination of the predictors, without any transformation.
+
+Skewed distribution, think about using Gamma...
+
+Take log10- common log, base of 10.
+
+```{r}
+dat2$Faeces_DW_log10 <- log10(dat2$Faeces_DW) 
+dat2$Faeces_DW_sqrt <- sqrt(dat2$Faeces_DW)
+```
+
+## 2.5 Model selection
+
+
+```{r}
+set.seed(1997)
+
+mod2.1 <- glmmTMB(Faeces_DW ~ Date * Species + Time,
+                  data = dat2, family = gaussian(link = 'identity'))
+
+#summary(mod2.1)
+simulateResiduals(mod2.1, plot = TRUE) # no transformation, not satsifactory
+m2.1table<- tidy(mod2.1)
+#View(m2.1table)
+```
+
+
+```{r}
+set.seed(1997)
+
+mod2.3 <- glmmTMB(Faeces_DW_sqrt ~ Date * Species + Time,
+                  data = dat2, family = gaussian(link = 'identity'))# sqrt of response variable
+
+#summary(mod2.3)
+simulateResiduals(mod2.3, plot = TRUE)  # satisfactory for QQ plot, sqrt transformation
+m2.1table<- tidy(mod2.3)
+```
+
+```{r}
+set.seed(1997)
+
+mod2.4 <- glmmTMB(Faeces_DW ~ Date * Species + Time,
+                  data = dat2, family = gaussian(link = 'log'))
+
+#summary(mod2.4)
+simulateResiduals(mod2.4, plot = TRUE)  
+#m2.1table<- tidy(mod2.4)
+```
+
+
+```{r}
+set.seed(1997)
+
+mod2.5 <- glmmTMB(Faeces_DW ~ Date * Species + Time,
+                  data = dat2, family = gaussian(link = 'inverse'))
+
+#summary(mod2.5)
+simulateResiduals(mod2.5, plot = TRUE)  
+#m2.1table<- tidy(mod2.5)
+```
+
+Remove species * Date interaction
+
+```{r}
+set.seed(1997)
+
+mod2.7 <- glmmTMB(Faeces_DW_sqrt ~ Date + Species + Time,
+                  data = dat2, family = gaussian(link = 'identity'))# sqrt of response variable
+
+simulateResiduals(mod2.7, plot = TRUE) 
+```
+
+
+### 2.5.4 Re-name final model 
+
+Mod 2.7 best model with sqrt transformation
+
+Drop date * species interaction
+
+Cannot really compare with date * species interaction as none of these models conform to DHaRMA assumptions
+
+```{r}
+mod_final2 <- glmmTMB(Faeces_DW_sqrt ~ Date + Time + Species,
+                  data = dat2, family = gaussian(link = 'identity'))
+```
+
+
+
+# 3.0 Hurdle models!
+
+## 3.1 Rename the two separate models form a hurdle regression model.
+
+
+```{r}
+summary(mod_final1)# produced ~ Date + Species + Time
+ 
+summary(mod_final2) # Faeces_DW_sqrt ~ Date + Time + Species + (1 | Subject)
+```
+
+## 3.2 Use sqrt transformation for response variable in main df
+
+
+```{r}
+cuc_faeces$Faeces_DW_sqrt <- sqrt(cuc_faeces$Faeces_DW) # sqrt
+
+cuc_faeces$Subject<-as.factor(cuc_faeces$Subject)
+```
+
+## 3.3 Build model
+
+glmmTMB generalised linear mixed model (GLMM) with TMB, template model builder.
+Flexible for mixed-effects, specify distribution family and structure of random effets. 
+Handles complex data like zero-inflation.
+
+dispformula models the dispersion of the data or how variance of response variable is spread
+ziformula, zero inflation formula. Include predictions in the zero-inflation model. Explain likelihood of zero's occurring in the data.
+
+Some issues with over-dispersion but the model does converge.
+
+The date * species interaction might be compounded by difficulties in un-even time points between species, despite there being biological justification.
+
+
+```{r}
+set.seed(1997)
+
+mod_hurdle <- glmmTMB(Faeces_DW_sqrt ~ Date + Species + Time, # from mod2
+                ziformula = ~ Date + Species + Time, # from mod1 
+                family = gaussian (),
+                data = cuc_faeces)
+simulateResiduals(mod_hurdle, plot = TRUE)
+summary(mod_hurdle) 
+```
+
+## 3.4 Post-hoc tests between time points
+Conclusions about data analysis
+<br>
+No differences in time point 24 and time point 48, key result to pool daily faeces
+
+```{r}
+emmeans(mod_hurdle, pairwise~Time)
+```
+
+
+## 4.0 Publication bar plots with error bars
+
+### 4.1 Across date
+
+
+Width in position_jitter (width) controls how much random horizontal displacement jitter is applied to each p oint.
+Width = 0 no jitter
+0.9 is the most jitter to avoid overlap
+
+
+```{r}
+mytheme <- theme_classic() +
+  theme(
+    axis.title = element_text(size = 18),
+    axis.text.y = element_text(size = 18),
+    axis.text.x = element_text(size = 18, angle = 45, vjust = 0.5),
+    strip.text.x = element_text(size = 22, face = "italic"),
+    legend.text= element_text(face="italic")
+  )
+```
+
+
+```{r}
+cuc_faeces_summary <- cuc_faeces %>%
+  group_by(Species, Date) %>%
+  summarise(
+    Faeces_DW_mean = mean(Faeces_DW_sqrt, na.rm = TRUE),
+    Faeces_SE = sd(Faeces_DW_sqrt, na.rm = TRUE) / sqrt(sum(!is.na(Faeces_DW_sqrt))),
+    .groups = "drop"
+  )
+
+cuc_faeces <- cuc_faeces %>%
+  left_join(cuc_faeces_summary, by = c("Species", "Date"))
+```
+
+```{r, fig.width=10, fig.height=12}
+ggplot(cuc_faeces_summary) + 
+  geom_col(aes(x = as.factor(Date),
+               y = Faeces_DW_mean,
+               fill = Species))+ 
+  
+  geom_errorbar(aes(x = Date, ymin = Faeces_DW_mean - Faeces_SE, ymax = Faeces_DW_mean + Faeces_SE, group = Species),
+                position = position_dodge(), width = 0.2) +
+  
+  geom_jitter(
+    data=cuc_faeces,
+    aes(x=as.factor(Date), y=Faeces_DW_sqrt, group= Species), 
+              colour="black",
+              alpha=0.2,
+              position=position_jitter(width=0.1))+
+  
+  facet_wrap(~Species, scales = "free_x") +
+  scale_fill_manual(values = c("Cucumaria georgiana" = "pink", "Heterocucumis steineni" = "darkgrey")) +
+  xlab("Date") +
+  ylab(expression(paste("Faecal egestion rate day"^-1, 
+                        "g DM"^-1, " Individual" ^-1, "(squreroot)"))) +
+  mytheme
+
+#ggsave(file = "Faeces egestion 6 months_categorica_date (sqrt).pdf", width = 30, height = 21, scale = 0.4)
+```
+
+
+### 4.2 Across time
+
+```{r}
+cuc_faeces_summary <- cuc_faeces %>%
+  group_by(Species, Time) %>%
+  summarise(
+    Faeces_DW_mean = mean(Faeces_DW_sqrt, na.rm = TRUE),
+    Faeces_SE = sd(Faeces_DW_sqrt, na.rm = TRUE) / sqrt(sum(!is.na(Faeces_DW_sqrt))),
+    .groups = "drop"
+  )
+
+cuc_faeces <- cuc_faeces %>%
+  left_join(cuc_faeces_summary, by = c("Species", "Time"))
+```
+
+Option to use position= position_dodge to keep points in a straight line
+
+The second 'width' controls the size of the error bars so that they do not fill the entire far
+
+That is geom_errorbar, position=position_dodge (width), width = (here controls size of error bars))
+```{r, fig.width=10, fig.height=12}
+ggplot(cuc_faeces_summary) + 
+  geom_col(aes(x = as.factor(Time), 
+               y = Faeces_DW_mean, fill = Species))+
+  
+  geom_errorbar(aes(x = as.factor(Time), 
+                    ymin = Faeces_DW_mean - Faeces_SE, ymax = Faeces_DW_mean + Faeces_SE, group = Species),
+                    position = position_dodge(), width = 0.2) +
+  
+  geom_jitter(data=cuc_faeces, aes(x=as.factor(Time), 
+                                   y=Faeces_DW_sqrt, group=Species), 
+              colour="black", 
+              alpha=0.2, 
+              position=position_jitter(width=0.1))+ 
+  
+  facet_wrap(~Species, scales = "free_x") +
+  scale_fill_manual(values = c("Cucumaria georgiana" = "pink", "Heterocucumis steineni" = "darkgrey")) +
+  xlab("Time") +
+  
+  ylab(expression(paste("Faecal egestion rate day"^-1, 
+                        "g DM"^-1, " Individual" ^-1, "(squareroot)"))) + mytheme
+
+#ggsave(file = "Faeces egestion 6 months_categorica_time (squareroot).pdf", width = 30, height = 21, scale = 0.4)
+```
+
+### 4.3 Plot raw data dry weight faeces data over time
+
+```{r}
+cuc_faeces_summary <- cuc_faeces %>%
+  group_by(Species, Time, Date) %>%
+  summarise(
+    Faeces_DW_mean = mean(Faeces_DW, na.rm = TRUE),
+    Faeces_SE = sd(Faeces_DW, na.rm = TRUE) / sqrt(sum(!is.na(Faeces_DW))),
+    .groups = "drop"
+  )
+
+cuc_faeces <- cuc_faeces %>%
+  left_join(cuc_faeces_summary, by = c("Species", "Time", "Date"))
+```
+
+Option to use position= position_dodge to keep points in a straight line
+
+The second 'width' controls the size of the error bars so that they do not fill the entire far
+
+That is geom_errorbar, position=position_dodge (width), width = (here controls size of error bars))
+
+
+```{r}
+mytheme <- theme_classic() +
+  theme(
+    axis.title = element_text(size = 18),
+    axis.text.y = element_text(size = 18),
+    axis.text.x = element_text(size = 15, angle=45,vjust = 0.5),
+    strip.text.x = element_text(size = 22),
+    legend.text= element_text(face="italic", size=20),
+    legend.title=element_text(size=20),
+    legend.position= ("bottom")
+  )
+```
+
+
+```{r, fig.width=10, fig.height=12}
+# Define dodge position with a fixed width
+dodge <- position_dodge(width = 0.9)
+
+ggplot(cuc_faeces_summary,
+       aes(x = as.factor(Time), 
+           y = Faeces_DW_mean, 
+           fill = Species)) +
+
+  geom_col(position = dodge) +
+  
+  geom_errorbar(aes(ymin = Faeces_DW_mean - Faeces_SE, 
+                    ymax = Faeces_DW_mean + Faeces_SE),
+                position = dodge,
+                width = 0.2) +
+
+  facet_wrap(~Date, scales = "free_x") +
+  scale_fill_manual(values = c("Cucumaria georgiana" = "pink", 
+                               "Heterocucumis steineni" = "darkgrey")) +
+  xlab("Time") +
+  ylab(expression(paste("Faecal egestion rate day"^-1, 
+                        "g DM"^-1, " Individual" ^-1, ""))) + 
+  mytheme
+
+ggsave(file = "Faeces egestion 6 months_categorica_time (raw).pdf", width = 30, height = 21, scale = 0.4)
+```
+
+
+--- End ---
